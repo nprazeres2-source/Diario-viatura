@@ -151,6 +151,7 @@ dialog footer .sp{flex:1}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:9px;opacity:0;transition:.2s;pointer-events:none;z-index:99;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%)}
 #print{display:none}
+.fatgalp{margin-bottom:16px}.fatgalp .head{margin-bottom:8px}.fatgalp h3{font-size:1.15rem}
 body.locked>header.top,body.locked>main{display:none}
 #login{display:none;min-height:100dvh;align-items:center;justify-content:center;padding:24px 16px}
 body.locked #login{display:flex}
@@ -324,7 +325,7 @@ const SEED = {"config": {"viatura": {"marca": "Toyota", "modelo": "Hilux", "matr
 const FB_PADRAO={codigo:'viatura-ca13is',config:{apiKey:"AIzaSyCkScMiuaBwoT9BGF43jOUaL6nNDogYLZk",authDomain:"equip-campo.firebaseapp.com",projectId:"equip-campo",storageBucket:"equip-campo.firebasestorage.app",messagingSenderId:"997079796847",appId:"1:997079796847:web:ca89dfc4f662ed08bdd19a",measurementId:"G-XW8XRKEWHE"}};
 function fbGuardado(){const s=localStorage.getItem('diarioViatura_fb');if(s==='"off"')return null;try{return s?JSON.parse(s):FB_PADRAO}catch(e){return FB_PADRAO}}
 const LS='diarioViatura_v1', LSFB='diarioViatura_fb', LSP='diarioViatura_pref';
-const TIPOS=['viagens','abastecimentos','pneus','inspecoes','manutencoes','regeneracoes','condutores','acidentes','seguros'];
+const TIPOS=['viagens','abastecimentos','pneus','inspecoes','manutencoes','regeneracoes','condutores','acidentes','seguros','faturasGalp'];
 const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const MES3=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const ESTADOS=['OK','Não conforme','Não tem'];
@@ -370,7 +371,15 @@ const r2=v=>Math.round((Number(v)+Number.EPSILON)*100)/100;
 const vFatura=a=>a.valorFatura!=null?a.valorFatura:(a.valorBomba==null?a.valor:null);
 const vBomba=a=>a.valorBomba!=null?a.valorBomba:null;
 const ehGalp=p=>/galp\s*frota/i.test(p||'');
-const vFaturado=a=>a.valorFaturado!=null?a.valorFaturado:null;
+const fatGalp=m=>S.faturasGalp.find(x=>x.mes===m)||null;
+const nomeMes=m=>m?`${MESES[+m.slice(5,7)-1]} ${m.slice(0,4)}`:'';
+/* Valor de um conjunto de abastecimentos: nos meses com faturação GALP registada, os abastecimentos GALP Frota
+   desse mês contam pelo valor faturado no mês (e não pela soma dos abastecimentos). */
+function valorAjust(lista,ajustar=true){
+ let t=sum(lista,a=>a.valor);if(!ajustar)return r2(t);
+ new Set(lista.filter(a=>ehGalp(a.pagamento)).map(a=>a.data.slice(0,7))).forEach(m=>{const f=fatGalp(m);
+  if(f&&f.valor!=null)t+=Number(f.valor)-sum(lista.filter(a=>ehGalp(a.pagamento)&&a.data.startsWith(m)),a=>a.valor)});
+ return r2(t)}
 
 /* ---------- Seguros ---------- */
 const OBJ_SEG={viatura:'Viatura (carrinha)',atrelado:'Atrelado do barco'};
@@ -413,12 +422,11 @@ const SC={
   {t:'sec',l:'Abastecimento e fatura'},
   {k:'litros',l:'Litros',t:'number',step:'0.01',req:1},{k:'valorBomba',l:'Valor no abastecimento (€) *',t:'number',step:'0.01',hint:'O valor apresentado na bomba'},{t:'gap'},
   {k:'fatura',l:'N.º da fatura'},{k:'valorFatura',l:'Valor da fatura (€)',t:'number',step:'0.01',hint:'Pode preencher mais tarde'},{k:'difFatura',l:'Diferença',t:'out'},
-  {k:'valorFaturado',l:'Faturado na plataforma GALP (€)',t:'number',step:'0.01',grp:'galp',hint:'Valor faturado na plataforma GALP Frota'},{k:'difGalp',l:'Diferença face à bomba',t:'out',grp:'galp'},
   {t:'sec',l:'Condutor'},
   {k:'condutor',l:'Condutor',list:'dl-cond'},{k:'obs',l:'Observações',w:2},{k:'rubrica',l:'Rubrica',t:'sig'}],
   def:()=>({data:hoje(),km:kmAtual()||null,condutor:pref.condutor||'',pagamento:S.config.pagamentoOrcamento||''}),
   validar(r,ex){if(r.valorBomba==null&&!(ex&&r.valorFatura!=null))return 'Indique o valor apresentado no abastecimento.'},
-  antes(r){if(!ehGalp(r.pagamento))delete r.valorFaturado;r.valor=r2(r.valorFaturado!=null?r.valorFaturado:r.valorFatura!=null?r.valorFatura:r.valorBomba);['precoSemIva','descUnit','precoComDesc','taxaIva','baseSemIva','iva','valorPago'].forEach(k=>delete r[k])}},
+  antes(r){delete r.valorFaturado;r.valor=r2(r.valorFatura!=null?r.valorFatura:r.valorBomba);['precoSemIva','descUnit','precoComDesc','taxaIva','baseSemIva','iva','valorPago'].forEach(k=>delete r[k])}},
  pneus:{nome:'substituição de pneus',campos:[
   {k:'data',l:'Data',t:'date',req:1},{k:'km',l:'Km',t:'number',step:1,req:1},{k:'oficina',l:'Oficina'},
   {k:'observacoes',l:'Observações',t:'textarea',full:1},{k:'condutor',l:'Nome',list:'dl-cond'},{k:'rubrica',l:'Rubrica',t:'sig'}],
@@ -452,6 +460,13 @@ const SC={
   {k:'local',l:'Local',req:1,full:1},{k:'descricao',l:'Descrição do acidente',t:'textarea',rows:3,req:1,full:1},
   {k:'danos',l:'Danos',t:'textarea',full:1},{k:'entidades',l:'Entidades envolvidas',w:2},{k:'participacao',l:'Participação',t:'select',opts:['Não','Sim']}],
   def:()=>({data:hoje(),participacao:'Não'})},
+ faturasGalp:{nome:'faturação mensal GALP',campos:[
+  {k:'mes',l:'Mês faturado',t:'month',req:1},{k:'fatura',l:'N.º da fatura GALP'},{k:'valor',l:'Valor faturado (€)',t:'number',step:'0.01',req:1},
+  {k:'dataFatura',l:'Data da fatura',t:'date'},{k:'resumoMes',l:'Abastecimentos GALP Frota nesse mês',t:'out',w:2},
+  {k:'obs',l:'Observações',t:'textarea',full:1}],
+  def:()=>({mes:hoje().slice(0,7)}),
+  validar(r,ex){if(!/^\d{4}-\d{2}$/.test(r.mes||''))return 'Indique o mês faturado.';
+   const o=fatGalp(r.mes);if(o&&(!ex||o.id!==ex.id))return `Já existe a faturação GALP de ${nomeMes(r.mes)}. Abra esse registo para o alterar.`}},
  seguros:{nome:'seguro',campos:[
   {k:'objeto',l:'Seguro de',t:'select',opts:Object.values(OBJ_SEG),req:1,w:2},{k:'matricula',l:'Matrícula',req:1},
   {k:'apolice',l:'N.º da apólice',req:1},{k:'seguradora',l:'Seguradora',w:2},
@@ -480,7 +495,7 @@ function abrirForm(tipo,id,preset={}){
  if(tipo==='abastecimentos'&&ex){if(rec.valorBomba==null&&rec.valorFatura==null){rec.valorFatura=rec.valor??null}}
  if(tipo==='seguros'&&OBJ_SEG[rec.objeto])rec.objeto=OBJ_SEG[rec.objeto];
  $('#dl-cond').innerHTML=nomesCond().map(n=>`<option value="${esc(n)}">`).join('');
- const frm=$('#frm');
+ const frm=$('#frm');frm.oninput=null;
  frm.innerHTML=`<header><h2>${ex?'Editar':'Registar'} ${sc.nome}</h2></header>
   <div class="grid">${sc.campos.map(f=>campoHTML(f,rec[f.k])).join('')}</div>
   <footer>${ex?`<button type="button" class="btn danger" id="fDel">Eliminar</button>`:''}<span class="sp"></span>
@@ -500,17 +515,18 @@ function abrirForm(tipo,id,preset={}){
  };
  $('#dlg').showModal();
  iniciarPads(frm);
+ if(tipo==='faturasGalp'){
+  const upd=()=>{const m=frm.elements.mes.value,x=S.abastecimentos.filter(a=>ehGalp(a.pagamento)&&(a.data||'').startsWith(m)),o=frm.querySelector('[data-out=resumoMes]');
+   const v=Number(frm.elements.valor.value)||0,s=r2(sum(x,a=>a.valor));
+   o.textContent=x.length?`${x.length} ${x.length===1?'abastecimento':'abastecimentos'}, ${fmtN(sum(x,a=>a.litros),2)} L, ${eur(s)}`+(v?` — diferença ${v-s<0?'−':'+'}${eur(Math.abs(r2(v-s)))}`:''):'Nenhum abastecimento GALP Frota registado nesse mês'};
+  frm.oninput=upd;upd();
+ }
  if(tipo==='abastecimentos'){
   const num=k=>{const v=frm.elements[k].value.trim();return v===''?null:Number(v)};
   const upd=()=>{const b=num('valorBomba'),f=num('valorFatura'),l=num('litros'),o=frm.querySelector('[data-out=difFatura]');
    if(b==null||f==null){o.textContent=b!=null&&l?`${fmtN(b/l,3)} €/L na bomba`:'—';return}
    const d=r2(f-b);o.textContent=(d===0?'Igual ao valor do abastecimento':`${d<0?'Menos':'Mais'} ${eur(Math.abs(d))} na fatura`)+(l?` — ${fmtN(f/l,3)} €/L`:'')};
-  const updG=()=>{const b=num('valorBomba'),g=num('valorFaturado'),o=frm.querySelector('[data-out=difGalp]');
-   if(g==null){o.textContent='—';return}if(b==null){o.textContent=eur(g);return}
-   const d=r2(g-b);o.textContent=d===0?'Igual ao valor do abastecimento':`${d<0?'Menos':'Mais'} ${eur(Math.abs(d))} que na bomba`};
-  const modo=()=>{const g=ehGalp(frm.elements.pagamento.value);frm.querySelectorAll('[data-grp=galp]').forEach(el=>el.hidden=!g)};
-  frm.elements.pagamento.addEventListener('change',modo);modo();
-  frm.addEventListener('input',()=>{upd();updG()});upd();updG();
+  frm.oninput=upd;upd();
  }
  const foco=preset.dataEntrada?frm.elements.kmEntrada:frm.querySelector('input,select,textarea');
  if(foco&&!matchMedia('(pointer:coarse)').matches)foco.focus();
@@ -568,7 +584,9 @@ const estadoB=v=>!v?'<span class="b mut">—</span>':v==='OK'?'<span class="b ok
 
 /* ---------- Cálculos ---------- */
 function galp(ano){const c=S.config,prev=Number((c.orcamento||{})[ano])||0;
- const gasto=sum(S.abastecimentos.filter(a=>a.pagamento===c.pagamentoOrcamento&&(a.data||'').startsWith(ano)),a=>a.valor);
+ const ls=S.abastecimentos.filter(a=>a.pagamento===c.pagamentoOrcamento&&(a.data||'').startsWith(ano));
+ let gasto=valorAjust(ls);
+ if(ehGalp(c.pagamentoOrcamento))S.faturasGalp.filter(x=>(x.mes||'').startsWith(ano)&&!ls.some(a=>a.data.startsWith(x.mes))).forEach(x=>gasto+=Number(x.valor)||0);
  return{prev,gasto,rest:prev-gasto,pct:prev?gasto/prev:0}}
 function abastCalc(){const l=[...S.abastecimentos].sort((a,b)=>kD(a).localeCompare(kD(b)));
  return l.map((a,i)=>{const p=l[i-1];const km=p&&a.km!=null&&p.km!=null?a.km-p.km:null;
@@ -619,7 +637,7 @@ V.inicio=()=>{
  <section><div class="head"><h2>Em ${y}</h2>${btnPrint}</div><div class="stats">
   <div class="stat"><b>${vy.length}</b><span>saídas</span></div>
   <div class="stat"><b>${fmtN(sum(vy,kmFeitos))}</b><span>km percorridos</span></div>
-  <div class="stat"><b>${fmtN(sum(ay,a=>a.litros),1)} L</b><span>combustível, ${eur(sum(ay,a=>a.valor))}</span></div>
+  <div class="stat"><b>${fmtN(sum(ay,a=>a.litros),1)} L</b><span>combustível, ${eur(valorAjust(ay))}</span></div>
   <div class="stat"><b>${g.prev?eur(g.rest):'—'}</b><span>${g.prev?`restante do orçamento ${esc(S.config.pagamentoOrcamento)} (${eur(g.prev)})`:'orçamento de combustível não definido'}</span>
    ${g.prev?`<div class="meter"><i class="${g.pct>=1?'bad':g.pct>=.85?'warn':''}" style="width:${Math.min(100,g.pct*100)}%"></i></div>`:''}</div>
  </div></section>
@@ -654,7 +672,7 @@ V.diario=()=>{
 
 /* ---------- Filtros e pesquisa ---------- */
 const Y0=String(new Date().getFullYear());
-const FT={abastecimentos:{ano:Y0,mes:'',pagamento:'',condutor:'',galp:'',q:''},inspecoes:{ano:'',mes:'',estado:'',q:''},
+const FT={abastecimentos:{ano:Y0,mes:'',pagamento:'',condutor:'',q:''},inspecoes:{ano:'',mes:'',estado:'',q:''},
  manutencoes:{ano:'',mes:'',tipo:'',q:''},pneus:{ano:'',mes:'',q:''},regeneracoes:{ano:'',mes:'',resultado:'',q:''},
  acidentes:{ano:'',mes:'',condutor:'',participacao:'',q:''},seguros:{objeto:'',estado:'',q:''},condutores:{estado:'',reboque:'',q:''}};
 const txtMatch=(r,q)=>{if(!q)return true;q=q.toLowerCase();return Object.entries(r).some(([k,x])=>{if(k==='rubrica'||k==='id'||x==null||typeof x==='object')return false;const s=String(x).toLowerCase();return s.includes(q)||(/^\d{4}-\d{2}-\d{2}$/.test(s)&&fmtD(s).includes(q))})};
@@ -672,40 +690,53 @@ function barraFiltros(key,extra=[],ph='Pesquisar'){
 }
 const btnPrint='<button class="btn" data-act="print-vista">Imprimir / PDF</button>';
 
+function secFatGalp(f){
+ const ga=S.abastecimentos.filter(a=>ehGalp(a.pagamento)&&dataMatch(a.data,f));
+ const meses=[...new Set([...ga.map(a=>a.data.slice(0,7)),...S.faturasGalp.filter(x=>dataMatch(x.mes+'-01',f)).map(x=>x.mes)])].sort().reverse();
+ const linhas=meses.map(m=>{const x=ga.filter(a=>a.data.startsWith(m)),fg=fatGalp(m),s=r2(sum(x,a=>a.valor)),d=fg?r2(fg.valor-s):null;
+  return `<tr${fg?` data-id="${fg.id}" data-tipo="faturasGalp" tabindex="0"`:''}><td class="nw"><b>${nomeMes(m)}</b></td><td class="num">${x.length}</td><td class="num">${fmtN(sum(x,a=>a.litros),2)}</td>
+   <td class="num">${eur(s)}</td><td class="num">${fg?`<b>${eur(fg.valor)}</b>`:'—'}</td>
+   <td class="num">${d==null?'—':d===0?'<span class="muted">0,00 €</span>':`${d<0?'−':'+'}${eur(Math.abs(d))}`}</td>
+   <td class="nw">${fg?esc(fg.fatura)||'—':'—'}</td>
+   <td class="nw">${fg?'<span class="b ok">Faturado</span>':`<button class="btn sm" data-act="fat-galp" data-mes="${m}">Registar faturação</button>`}</td></tr>`}).join('');
+ const tf=meses.map(fatGalp).filter(Boolean);
+ return `<section class="fatgalp"><div class="head"><h3>Faturação mensal GALP Frota</h3><button class="btn sm" data-act="fat-galp" data-mes="">Registar faturação de um mês</button></div>
+ ${meses.length?`<div class="card scroll"><table><thead><tr><th>Mês</th><th class="num">Abastecimentos</th><th class="num">Litros</th><th class="num">Soma dos abastecimentos</th><th class="num">Faturado GALP</th><th class="num">Diferença</th><th>N.º fatura</th><th>Estado</th></tr></thead>
+ <tbody>${linhas}</tbody><tfoot><tr><td>${meses.length} ${meses.length===1?'mês':'meses'}</td><td class="num">${ga.length}</td><td class="num">${fmtN(sum(ga,a=>a.litros),2)}</td><td class="num">${eur(sum(ga,a=>a.valor))}</td><td class="num">${eur(sum(tf,x=>x.valor))}</td><td colspan="3"></td></tr></tfoot></table></div>`
+ :'<div class="card empty">Sem abastecimentos GALP Frota no período escolhido.</div>'}</section>`;
+}
 V.abastecimentos=()=>{
  const c=S.config,f=FT.abastecimentos,ys=Object.keys(c.orcamento||{}).sort();
- const l=abastCalc().reverse().filter(a=>dataMatch(a.data,f)&&(!f.pagamento||a.pagamento===f.pagamento)&&(!f.condutor||a.condutor===f.condutor)&&(!f.galp||ehGalp(a.pagamento)&&(f.galp==='por'?vFaturado(a)==null:vFaturado(a)!=null))&&txtMatch(a,f.q));
- const asc=[...l].reverse();
- const per=f.ano?MESES.map((n,i)=>{const x=l.filter(a=>a.data.startsWith(`${f.ano}-${pad(i+1)}`));return{l:MES3[i],tip:`${n} ${f.ano}`,lt:r2(sum(x,a=>a.litros)),e:r2(sum(x,a=>a.valor))}})
-  :[...new Set(l.map(a=>a.data.slice(0,4)))].sort().map(y=>{const x=l.filter(a=>a.data.startsWith(y));return{l:y,tip:y,lt:r2(sum(x,a=>a.litros)),e:r2(sum(x,a=>a.valor))}});
+ const l=abastCalc().reverse().filter(a=>dataMatch(a.data,f)&&(!f.pagamento||a.pagamento===f.pagamento)&&(!f.condutor||a.condutor===f.condutor)&&txtMatch(a,f.q));
+ const aj=!f.condutor&&!f.q,asc=[...l].reverse();
+ const per=f.ano?MESES.map((n,i)=>{const x=l.filter(a=>a.data.startsWith(`${f.ano}-${pad(i+1)}`));return{l:MES3[i],tip:`${n} ${f.ano}`,lt:r2(sum(x,a=>a.litros)),e:valorAjust(x,aj)}})
+  :[...new Set(l.map(a=>a.data.slice(0,4)))].sort().map(y=>{const x=l.filter(a=>a.data.startsWith(y));return{l:y,tip:y,lt:r2(sum(x,a=>a.litros)),e:valorAjust(x,aj)}});
  const pp=f.ano?'por mês':'por ano';
  const cs=asc.filter(a=>a.consumo),cMed=sum(cs,a=>a.kmDesde)?sum(cs,a=>a.litros)/sum(cs,a=>a.kmDesde)*100:0;
- const pags=[...new Set(l.map(a=>a.pagamento||'Sem indicação'))].map(p=>{const x=l.filter(a=>(a.pagamento||'Sem indicação')===p);return{l:p,v:r2(sum(x,a=>a.valor)),extra:fmtN(sum(x,a=>a.litros),1)+' L, '+x.length+(x.length===1?' abastecimento':' abastecimentos')}}).sort((a,b)=>b.v-a.v);
+ const pags=[...new Set(l.map(a=>a.pagamento||'Sem indicação'))].map(p=>{const x=l.filter(a=>(a.pagamento||'Sem indicação')===p);return{l:p,v:valorAjust(x,aj),extra:fmtN(sum(x,a=>a.litros),1)+' L, '+x.length+(x.length===1?' abastecimento':' abastecimentos')}}).sort((a,b)=>b.v-a.v);
  return `<div class="head"><h2>Abastecimentos</h2><div class="row">${btnPrint}<button class="btn primary" data-act="novo" data-tipo="abastecimentos">Registar abastecimento</button></div></div>
  ${ys.length?`<div class="budget">${ys.map(y=>{const g=galp(y);return `<div class="card"><span class="muted">Previsão autorizada ${esc(c.pagamentoOrcamento)} ${y}</span><br>
   <b>${eur(g.rest)}</b> <span class="muted">restantes de ${eur(g.prev)}</span>
   <div class="meter"><i class="${g.pct>=1?'bad':g.pct>=.85?'warn':''}" style="width:${Math.min(100,g.pct*100)}%"></i></div></div>`}).join('')}</div>`:''}
  ${barraFiltros('abastecimentos',[{k:'pagamento',lbl:'Pagamento',todos:'Todos os pagamentos',opts:unicos([...c.pagamentos,...S.abastecimentos.map(a=>a.pagamento)])},
-   {k:'condutor',lbl:'Condutor',todos:'Todos os condutores',opts:unicos(S.abastecimentos.map(a=>a.condutor))},
-   {k:'galp',lbl:'Faturação GALP',todos:'Faturado e por faturar',opts:[['por','Por faturar na GALP'],['sim','Já faturado na GALP']]}],'Pesquisar fatura, observações…')}
+   {k:'condutor',lbl:'Condutor',todos:'Todos os condutores',opts:unicos(S.abastecimentos.map(a=>a.condutor))}],'Pesquisar fatura, observações…')}
+ ${secFatGalp(f)}
  <section class="charts">
   <div class="card chart"><h3>Litros abastecidos ${pp}</h3><p class="muted">Total: ${fmtN(sum(l,a=>a.litros),2)} L</p>${colunas(per.map(x=>({l:x.l,tip:x.tip,v:x.lt})),v=>fmtN(v,1)+' L',eixoNum)}</div>
-  <div class="card chart"><h3>Valor pago ${pp}</h3><p class="muted">Total: ${eur(sum(l,a=>a.valor))}</p>${colunas(per.map(x=>({l:x.l,tip:x.tip,v:x.e})),v=>eur(v),v=>fmtN(v,0)+' €')}</div>
+  <div class="card chart"><h3>Valor pago ${pp}</h3><p class="muted">Total: ${eur(valorAjust(l,aj))}${aj&&l.some(a=>ehGalp(a.pagamento)&&fatGalp(a.data.slice(0,7)))?' — GALP Frota pelo valor faturado no mês':''}</p>${colunas(per.map(x=>({l:x.l,tip:x.tip,v:x.e})),v=>eur(v),v=>fmtN(v,0)+' €')}</div>
   <div class="card chart"><h3>Consumo estimado por abastecimento</h3><p class="muted">${cs.length?`Média: ${fmtN(cMed,1)} L/100 km`:'Precisa de pelo menos dois abastecimentos'}</p>${colunas(cs.map(a=>({l:fmtD(a.data).slice(0,5),tip:fmtD(a.data),v:Math.round(a.consumo*10)/10})),v=>fmtN(v,1)+' L/100 km',v=>fmtN(v,0))}</div>
   <div class="card chart"><h3>Valor pago por forma de pagamento</h3><p class="muted">${l.length} ${l.length===1?'abastecimento':'abastecimentos'}</p>${barras(pags,v=>eur(v))}</div>
  </section>
  ${tabela('abastecimentos',l,[
   {l:'Data',c:'nw',v:a=>fmtD(a.data)},{l:'Km',c:'num',v:a=>fmtN(a.km)},{l:'Litros',c:'num',v:a=>fmtN(a.litros,2)},
   {l:'Valor no abastecimento',c:'num',v:a=>vBomba(a)!=null?`${eur(vBomba(a))}<span class="sub">${a.litros?fmtN(vBomba(a)/a.litros,3)+' €/L':''}</span>`:'—'},
-  {l:'Faturado GALP',c:'num',v:a=>{if(!ehGalp(a.pagamento))return '<span class="muted">—</span>';const g=vFaturado(a),b=vBomba(a);
-   if(g==null)return '<span class="b warn">Por faturar</span>';const d=b!=null?r2(g-b):0;return `<b>${eur(g)}</b>${d?`<span class="sub">${d<0?'−':'+'}${eur(Math.abs(d))} vs. bomba</span>`:''}`}},
   {l:'N.º da fatura',c:'nw',v:a=>esc(a.fatura)||'—'},
   {l:'Valor da fatura',c:'num',v:a=>{const f=vFatura(a),b=vBomba(a);if(f==null)return '<span class="b warn">Por preencher</span>';
    const d=b!=null?r2(f-b):0;return `<b>${eur(f)}</b>${d?`<span class="sub">${d<0?'−':'+'}${eur(Math.abs(d))} vs. bomba</span>`:''}`}},
   {l:'Desde o anterior',c:'num',v:a=>a.kmDesde!=null?`${fmtN(a.kmDesde)} km<span class="sub">${a.difDias} dias</span>`:'—'},
   {l:'Consumo estimado',c:'num',v:a=>a.consumo?fmtN(a.consumo,1)+' L/100':'—'},
   {l:'Pagamento',c:'nw',v:a=>esc(a.pagamento)},{l:'Condutor',c:'nw',v:a=>esc(a.condutor)},{l:'Rubrica',c:'sigc',v:a=>sigCel('abastecimentos',a)}],
-  [{v:`${l.length} ${l.length===1?'abastecimento':'abastecimentos'}`,span:2},{v:fmtN(sum(l,a=>a.litros),2),c:'num'},{v:eur(sum(l,a=>vBomba(a)||0)),c:'num'},{v:eur(sum(l,a=>vFaturado(a)||0)),c:'num'},{v:''},{v:eur(sum(l,a=>vFatura(a)||0)),c:'num'},{v:'',span:6}])}
+  [{v:`${l.length} ${l.length===1?'abastecimento':'abastecimentos'}`,span:2},{v:fmtN(sum(l,a=>a.litros),2),c:'num'},{v:eur(sum(l,a=>vBomba(a)||0)),c:'num'},{v:''},{v:eur(sum(l,a=>vFatura(a)||0)),c:'num'},{v:'',span:6}])}
  <p class="muted" style="font-size:.88rem">O consumo estimado divide os litros de cada abastecimento pelos km feitos desde o anterior — é fiável quando se atesta sempre o depósito.</p>`;
 };
 
@@ -840,7 +871,7 @@ const eixoNum=v=>v>=1000?fmtN(v/1000,v%1000?1:0)+' mil':fmtN(v,v%1?1:0);
 V.resumo=()=>{
  const y=anoRes,vs=S.viagens.filter(v=>(v.dataSaida||'').startsWith(y)),as=S.abastecimentos.filter(a=>(a.data||'').startsWith(y));
  const m=MESES.map((n,i)=>{const mm=`${y}-${pad(i+1)}`,v=vs.filter(x=>x.dataSaida.startsWith(mm)),a=as.filter(x=>x.data.startsWith(mm));
-  return{n,s:v.length,km:sum(v,kmFeitos),min:sum(v,minutos),l:sum(a,x=>x.litros),e:sum(a,x=>x.valor)}});
+  return{n,s:v.length,km:sum(v,kmFeitos),min:sum(v,minutos),l:sum(a,x=>x.litros),e:valorAjust(a)}});
  const mx=Math.max(1,...m.map(x=>x.km)),z=v=>v?v:`<span class="zero">0</span>`;
  const cats=[...new Set([...S.config.categorias,...vs.map(v=>v.categoria)])].filter(Boolean);
  const cm=cats.map(c=>({c,m:MESES.map((_,i)=>vs.filter(v=>v.categoria===c&&v.dataSaida.slice(5,7)===pad(i+1)).length)})).filter(r=>r.m.some(Boolean));
@@ -895,7 +926,7 @@ function imprimirResumo(){
  $('#print').innerHTML=`<div class="pr-res"><img class="pr-logo" src="${LOGO}" alt=""><h1>Resumo anual ${esc(y)} — Diário de viatura</h1>
   <div class="ph"><span>Marca: <b>${esc(v.marca)}</b></span><span>Modelo: <b>${esc(v.modelo)}</b></span><span>Matrícula: <b>${esc(fmtMat(v.matricula))}</b></span></div>
   <div class="pr-kpi"><div><b>${vs.length}</b><span>saídas</span></div><div><b>${fmtN(sum(vs,kmFeitos))} km</b><span>percorridos</span></div>
-   <div><b>${fmtDur(sum(vs,minutos))}</b><span>em serviço</span></div><div><b>${fmtN(sum(as,a=>a.litros),1)} L</b><span>combustível</span></div><div><b>${eur(sum(as,a=>a.valor))}</b><span>pago em combustível</span></div></div>
+   <div><b>${fmtDur(sum(vs,minutos))}</b><span>em serviço</span></div><div><b>${fmtN(sum(as,a=>a.litros),1)} L</b><span>combustível</span></div><div><b>${eur(valorAjust(as))}</b><span>pago em combustível</span></div></div>
   ${box.innerHTML}
   <p class="pr-foot">Impresso a ${fmtD(hoje())}</p></div>`;
  paginaImpressao('A4 portrait');
@@ -922,12 +953,13 @@ function exportXlsx(){
  const wb=XLSX.utils.book_new(),add=(n,r)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(r.length?r:[{'Sem registos':''}]),n);
  const asc=(t,k)=>[...S[t]].sort((a,b)=>k(a).localeCompare(k(b)));
  add('Reg. Diário',asc('viagens',kV).map(v=>({'Data saída':fmtD(v.dataSaida),'Hora saída':v.horaSaida,'Km saída':v.kmSaida,'Data entrada':fmtD(v.dataEntrada),'Hora entrada':v.horaEntrada,'Km entrada':v.kmEntrada,'Km feitos':kmFeitos(v),'Tempo':fmtDur(minutos(v)),'Categoria':v.categoria,'Serviço efetuado':v.servico,'Condutor':v.condutor,'Rubricado':v.rubrica?'Sim':'Não','Observações':v.obs})));
- add('Abastecimentos',abastCalc().map(a=>({'Data':fmtD(a.data),'Km':a.km,'Pagamento':a.pagamento,'Litros':a.litros,'Valor no abastecimento':vBomba(a),'Faturado GALP':vFaturado(a),'N.º Fatura':a.fatura,'Valor da fatura':vFatura(a),'Condutor':a.condutor,'Rubricado':a.rubrica?'Sim':'Não','Dif. tempo (dias)':a.difDias,'Km feitos':a.kmDesde,'Consumo L/100':a.consumo?+a.consumo.toFixed(1):null,'Observações':a.obs})));
+ add('Abastecimentos',abastCalc().map(a=>({'Data':fmtD(a.data),'Km':a.km,'Pagamento':a.pagamento,'Litros':a.litros,'Valor no abastecimento':vBomba(a),'N.º Fatura':a.fatura,'Valor da fatura':vFatura(a),'Condutor':a.condutor,'Rubricado':a.rubrica?'Sim':'Não','Dif. tempo (dias)':a.difDias,'Km feitos':a.kmDesde,'Consumo L/100':a.consumo?+a.consumo.toFixed(1):null,'Observações':a.obs})));
  add('Pneus',asc('pneus',kD).map(r=>({'Data':fmtD(r.data),'Km':r.km,'Oficina':r.oficina,'Observações':r.observacoes,'Nome':r.condutor,'Rubricado':r.rubrica?'Sim':'Não'})));
  add('Inspeções Mensais',asc('inspecoes',kD).map(r=>({'Data':fmtD(r.data),'Pneus':r.pneus,'Luzes':r.luzes,'Travões':r.travoes,'Óleo':r.oleo,'Líquidos':r.liquidos,'Extintor':r.extintor,'Diversos':r.diversos,'Observações':r.observacoes,'Verificado por':r.assinatura,'Assinado':r.rubrica?'Sim':'Não','Seguimento':r.seguimento})));
  add('Manutenção e Reparações',asc('manutencoes',kD).map(r=>({'Data':fmtD(r.data),'Tipo de Operação':r.tipo,'Descrição':r.descricao,'Fornecedor':r.fornecedor,'Custo':r.custo,'Km':r.km,'Observações':r.obs})));
  add('Regenerações',asc('regeneracoes',kD).map(r=>({'Data':fmtD(r.data),'Km':r.km,'Tipo de Regeneração':r.tipo,'Duração (min)':r.duracao,'Resultado':r.resultado,'Observações':r.obs})));
  add('Lista Condutores',S.condutores.map(r=>({'Nome':r.nome,'Carta Condução':r.carta,'Validade':fmtD(r.validade),'Despacho':r.despacho,'Reboque':r.reboque})));
+ add('Faturação GALP',[...S.faturasGalp].sort((a,b)=>(a.mes||'').localeCompare(b.mes||'')).map(r=>{const x=S.abastecimentos.filter(a=>ehGalp(a.pagamento)&&(a.data||'').startsWith(r.mes));return{'Mês':nomeMes(r.mes),'N.º Fatura GALP':r.fatura,'Data da fatura':fmtD(r.dataFatura),'Abastecimentos':x.length,'Litros':r2(sum(x,a=>a.litros)),'Soma dos abastecimentos':r2(sum(x,a=>a.valor)),'Valor faturado':r.valor,'Diferença':r2((r.valor||0)-sum(x,a=>a.valor)),'Observações':r.obs}}));
  add('Seguros',[...S.seguros].sort((a,b)=>(a.inicio||'').localeCompare(b.inicio||'')).map(r=>({'Seguro de':OBJ_SEG[r.objeto]||r.objeto,'Matrícula':fmtMat(r.matricula),'N.º Apólice':r.apolice,'Seguradora':r.seguradora,'Início':fmtD(r.inicio),'Fim':fmtD(r.fim),'Prémio':r.premio,'Observações':r.obs})));
  add('Registo Acidentes',asc('acidentes',kD).map(r=>({'Data':fmtD(r.data),'Hora':r.hora,'Local':r.local,'Condutor':r.condutor,'Descrição do Acidente':r.descricao,'Danos':r.danos,'Entidades Envolvidas':r.entidades,'Participação':r.participacao})));
  XLSX.writeFile(wb,nomeBase()+'.xlsx');
@@ -1035,6 +1067,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-act]');if(!b||b.tagName==='SELECT')return;const a=b.dataset.act;
  if(a==='tab'){tab=b.dataset.tab;history.replaceState(null,'','#'+tab);render();window.scrollTo(0,0);b.scrollIntoView?.({inline:'nearest',block:'nearest'})}
  else if(a==='novo')abrirForm(b.dataset.tipo);
+ else if(a==='fat-galp'){const m=b.dataset.mes,o=m&&fatGalp(m);o?abrirForm('faturasGalp',o.id):abrirForm('faturasGalp',null,m?{mes:m}:{})}
  else if(a==='edit')abrirForm(b.dataset.tipo,b.dataset.id);
  else if(a==='novo-seg'){const o=b.dataset.obj;const ult=S.seguros.filter(s=>s.objeto===o).slice(-1)[0];
   abrirForm('seguros',null,{objeto:o,matricula:ult?ult.matricula:(o==='viatura'?S.config.viatura.matricula:''),inicio:hoje()})}
