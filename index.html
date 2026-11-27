@@ -388,7 +388,13 @@ function menosUmMes(d){const x=new Date(d+'T12:00:00');const dia=x.getDate();x.s
 function maisUmDia(d,anos=0){const x=new Date(d+'T12:00:00');x.setDate(x.getDate()+1);x.setFullYear(x.getFullYear()+anos);return `${x.getFullYear()}-${pad(x.getMonth()+1)}-${pad(x.getDate())}`}
 function segAtual(obj){const l=S.seguros.filter(s=>s.objeto===obj).sort((a,b)=>(b.fim||'').localeCompare(a.fim||''));
  const h=hoje();return l.find(s=>s.inicio<=h&&s.fim>=h)||l[0]||null}
+function renovacaoDe(s){if(!s||!s.fim)return null;const lim=maisUmDia(s.fim);
+ return S.seguros.filter(x=>x.id!==s.id&&x.objeto===s.objeto&&x.inicio&&x.fim&&x.inicio>(s.inicio||'')&&x.inicio<=lim&&x.fim>s.fim)
+  .sort((a,b)=>b.fim.localeCompare(a.fim))[0]||null}
 function estadoSeg(s){if(!s||!s.fim)return{c:'mut',t:'Sem seguro registado'};const h=hoje(),d=dias(h,s.fim);
+ const ren=renovacaoDe(s);
+ if(ren&&s.fim<h)return{c:'mut',t:'Renovado',d,ren};
+ if(ren&&h>=menosUmMes(s.fim))return{c:'ok',t:`Renovado até ${fmtD(ren.fim)}`,d,ren};
  if(d<0)return{c:'bad',t:`Expirado há ${-d} ${-d===1?'dia':'dias'}`,d};
  if(s.inicio&&s.inicio>h)return{c:'mut',t:`Começa a ${fmtD(s.inicio)}`,d};
  if(h>=menosUmMes(s.fim))return{c:'warn',t:`Termina daqui a ${d} ${d===1?'dia':'dias'}`,d};
@@ -779,15 +785,16 @@ V.manutencao=()=>{
  <div class="seg" role="group">${segs.map(s=>`<button data-act="sub" data-sub="${s[0]}" aria-pressed="${subMan===s[0]}">${s[1]}</button>`).join('')}</div>${fil}${body}`;
 };
 
-const estadoSegCod=r=>{if(!r.fim)return '';if(r.fim<hoje())return 'expirado';const e=estadoSeg(r);return e.c==='warn'?'termina':e.c==='ok'?'vigor':'futuro'};
+const estadoSegCod=r=>{if(!r.fim)return '';const e=estadoSeg(r);if(e.ren)return 'renovado';if(r.fim<hoje())return 'expirado';return e.c==='warn'?'termina':e.c==='ok'?'vigor':'futuro'};
 V.seguros=()=>{
  const cart=o=>{const s=segAtual(o),e=estadoSeg(s);
   return `<div class="card segc"><div class="segh"><h3>${OBJ_SEG[o]}</h3><span class="b ${e.c}">${e.t}</span></div>
   ${s?`<dl><div><dt>Matrícula</dt><dd><b class="mat">${esc(fmtMat(s.matricula))}</b></dd></div><div><dt>Apólice</dt><dd>${esc(s.apolice)}</dd></div>
    ${s.seguradora?`<div><dt>Seguradora</dt><dd>${esc(s.seguradora)}</dd></div>`:''}
    <div><dt>Validade</dt><dd>${fmtD(s.inicio)} a <b>${fmtD(s.fim)}</b></dd></div>
-   <div><dt>Alerta a partir de</dt><dd>${fmtD(menosUmMes(s.fim))}</dd></div></dl>
-   <div class="row"><button class="btn primary" data-act="renovar-seg" data-id="${s.id}">Registar renovação</button><button class="btn" data-act="edit" data-tipo="seguros" data-id="${s.id}">Editar</button></div>`
+   ${e.ren?`<div><dt>Renovação registada</dt><dd>${fmtD(e.ren.inicio)} a <b>${fmtD(e.ren.fim)}</b>${e.ren.apolice&&e.ren.apolice!==s.apolice?`<br><span class="muted">Apólice ${esc(e.ren.apolice)}</span>`:''}</dd></div>`
+     :`<div><dt>Alerta a partir de</dt><dd>${fmtD(menosUmMes(s.fim))}</dd></div>`}</dl>
+   <div class="row">${e.ren?'':`<button class="btn primary" data-act="renovar-seg" data-id="${s.id}">Registar renovação</button>`}<button class="btn" data-act="edit" data-tipo="seguros" data-id="${s.id}">Editar</button></div>`
   :`<p class="muted">Registe a matrícula, o número da apólice e a validade.</p><button class="btn primary" data-act="novo-seg" data-obj="${o}">Adicionar seguro</button>`}</div>`};
  const f=FT.seguros;
  const l=[...S.seguros].sort((a,b)=>(b.fim||'').localeCompare(a.fim||'')).filter(r=>(!f.objeto||r.objeto===f.objeto)&&(!f.estado||estadoSegCod(r)===f.estado)&&txtMatch({...r,objeto:OBJ_SEG[r.objeto]},f.q));
@@ -796,10 +803,10 @@ V.seguros=()=>{
  <p class="muted" style="font-size:.88rem">O alerta aparece na página inicial um mês antes da data de fim de cada apólice.</p>
  <h3 style="margin:18px 0 8px">Histórico de apólices</h3>
  ${barraFiltros('seguros',[{k:'objeto',lbl:'Seguro de',todos:'Viatura e atrelado',opts:Object.entries(OBJ_SEG)},
-   {k:'estado',lbl:'Estado',todos:'Todos os estados',opts:[['vigor','Em vigor'],['termina','A terminar (último mês)'],['expirado','Expirado'],['futuro','Ainda não iniciado']]}],'Pesquisar apólice, matrícula, seguradora…')}
+   {k:'estado',lbl:'Estado',todos:'Todos os estados',opts:[['vigor','Em vigor'],['termina','A terminar (último mês)'],['expirado','Expirado'],['renovado','Renovado'],['futuro','Ainda não iniciado']]}],'Pesquisar apólice, matrícula, seguradora…')}
  ${tabela('seguros',l,[{l:'Seguro de',v:r=>esc(OBJ_SEG[r.objeto]||r.objeto)},{l:'Matrícula',c:'nw',v:r=>esc(fmtMat(r.matricula))},{l:'Apólice',c:'nw',v:r=>esc(r.apolice)},
   {l:'Seguradora',v:r=>esc(r.seguradora)},{l:'Início',c:'nw',v:r=>fmtD(r.inicio)},{l:'Fim',c:'nw',v:r=>fmtD(r.fim)},{l:'Prémio',c:'num',v:r=>r.premio!=null?eur(r.premio):'—'},
-  {l:'Estado',c:'nw',v:r=>{const e=estadoSeg(r);return `<span class="b ${e.c}">${r.fim<hoje()?'Expirado':e.t}</span>`}}])}`;
+  {l:'Estado',c:'nw',v:r=>{const e=estadoSeg(r);return `<span class="b ${e.c}">${e.ren?e.t:r.fim<hoje()?'Expirado':e.t}</span>`}}])}`;
 };
 
 V.acidentes=()=>{
